@@ -1,0 +1,27 @@
+# Build output
+target/
+
+# Local configuration and secrets
+.env
+*.env.local
+application-local.properties
+
+# Uploaded files (user content, never committed)
+uploads/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
