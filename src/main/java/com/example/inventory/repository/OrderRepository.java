@@ -5,7 +5,9 @@ import com.example.inventory.entity.OrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -58,4 +60,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             """)
     long countOrdersByCustomer(@Param("customerId") Long customerId,
                                @Param("excludedStatus") OrderStatus excludedStatus);
+
+    /**
+     * Loads an order and takes a row-level write lock on it (SELECT ... FOR UPDATE).
+     * Used before status changes and deletes, so two concurrent "cancel"
+     * requests are processed one after the other: the second one sees the
+     * order already CANCELLED and is rejected, so stock is restored only once.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.id = :id")
+    Optional<Order> findByIdForUpdate(@Param("id") Long id);
 }

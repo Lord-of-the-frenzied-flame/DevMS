@@ -47,6 +47,8 @@ class ProductApiIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Autowired
     private ObjectMapper objectMapper;
     @Autowired
     private FileStorageService fileStorageService;
@@ -66,6 +68,7 @@ class ProductApiIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("DELETE FROM customer_favorite_products");
         orderItemRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         productRepository.deleteAllInBatch();

@@ -5,6 +5,7 @@ import com.example.inventory.dto.request.ProductRequest;
 import com.example.inventory.dto.request.StockAdjustmentRequest;
 import com.example.inventory.dto.response.ImageUploadResponse;
 import com.example.inventory.dto.response.PageResponse;
+import com.example.inventory.dto.response.PopularProductResponse;
 import com.example.inventory.dto.response.ProductResponse;
 import com.example.inventory.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -75,6 +76,13 @@ public class ProductController {
             @RequestParam(defaultValue = "5") int threshold,
             @Valid @ParameterObject @ModelAttribute PageParams pageParams) {
         return productService.getLowStockProducts(threshold, pageParams);
+    }
+
+    @GetMapping("/popular")
+    @Operation(summary = "Products ranked by how many customers have them as a favourite")
+    public PageResponse<PopularProductResponse> getMostFavoritedProducts(
+            @Valid @ParameterObject @ModelAttribute PageParams pageParams) {
+        return productService.getMostFavoritedProducts(pageParams);
     }
 
     @GetMapping("/{id}")

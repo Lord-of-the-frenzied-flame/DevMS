@@ -209,4 +209,44 @@ class RepositoryQueryTest {
         order.setStatus(status);
         return em.persist(order);
     }
+
+    // ------------------------------------------------------------ @ManyToMany (favourites)
+
+    @Test
+    void manyToMany_joinTableRowsAreWrittenAndQueriedBothWays() {
+        Customer giorgi = em.persist(new Customer("Giorgi", "Kapanadze", "giorgi@example.com", null));
+        nino.addFavoriteProduct(bifold);
+        nino.addFavoriteProduct(dressBelt);
+        giorgi.addFavoriteProduct(bifold);
+        em.flush();
+        em.clear();
+
+        // derived query across the join table, paged + sorted
+        Page<Product> ninoFavorites = productRepository.findByFavoredById(
+                nino.getId(), PageRequest.of(0, 10, Sort.by("price").descending()));
+        assertThat(ninoFavorites.getContent()).extracting(Product::getName)
+                .containsExactly("Classic Bifold Wallet", "Brown Dress Belt");
+        assertThat(ninoFavorites.getTotalElements()).isEqualTo(2);
+
+        // inverse side is loaded from the same join table
+        Product reloaded = em.find(Product.class, bifold.getId());
+        assertThat(reloaded.getFavoredBy()).extracting(Customer::getEmail)
+                .containsExactlyInAnyOrder("nino@example.com", "giorgi@example.com");
+    }
+
+    @Test
+    void findMostFavorited_countsCustomersPerProduct_mostPopularFirst() {
+        Customer giorgi = em.persist(new Customer("Giorgi", "Kapanadze", "giorgi@example.com", null));
+        nino.addFavoriteProduct(bifold);
+        nino.addFavoriteProduct(dressBelt);
+        giorgi.addFavoriteProduct(bifold);
+        em.flush();
+
+        Page<com.example.inventory.dto.response.PopularProductResponse> page =
+                productRepository.findMostFavorited(PageRequest.of(0, 10));
+
+        assertThat(page.getContent()).extracting(r -> r.productName() + "=" + r.favoriteCount())
+                .containsExactly("Classic Bifold Wallet=2", "Brown Dress Belt=1");
+        assertThat(page.getTotalElements()).isEqualTo(2);
+    }
 }

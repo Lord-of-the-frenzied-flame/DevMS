@@ -1,4 +1,4 @@
-package com.example.inventory.service;
+package com.example.inventory.util;
 
 import com.example.inventory.dto.request.PageParams;
 import com.example.inventory.exception.BadRequestException;
@@ -9,6 +9,7 @@ import org.springframework.data.domain.Sort;
 import java.util.Set;
 
 /**
+ * Stateless helper (not a Spring bean, hence in util/ and not service/).
  * Turns validated {@link PageParams} into a Spring Data {@link Pageable}.
  * Only whitelisted sort fields are accepted, so users cannot sort by
  * internal or non-existent properties.

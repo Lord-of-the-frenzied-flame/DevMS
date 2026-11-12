@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Product Image Upload</title>
+    <style>
+        body { font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; color: #222; }
+        h1 { font-size: 1.4rem; }
+        label { display: block; margin-top: 16px; font-weight: 600; }
+        input { margin-top: 6px; font-size: 1rem; }
+        button { margin-top: 20px; padding: 8px 18px; font-size: 1rem; cursor: pointer; }
+        p.hint { color: #666; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+<h1>Upload a product image</h1>
+<p class="hint">JPG, JPEG or PNG, max 5 MB. The file is saved in the <code>uploads/</code> folder and its
+    path is stored in the product's <code>image_path</code> column.</p>
+
+<!--
+  Classic HTML file upload: method="post" + enctype="multipart/form-data".
+  The browser sends the file as the form field "file", which the controller
+  receives as @RequestParam("file") MultipartFile file.
+  The action URL is filled in from the product id just before submitting.
+-->
+<form id="uploadForm" method="post" enctype="multipart/form-data" action="/api/products/1/image">
+    <label for="productId">Product ID</label>
+    <input type="number" id="productId" min="1" value="1" required>
+
+    <label for="file">Image file</label>
+    <input type="file" id="file" name="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" required>
+
+    <button type="submit">Upload</button>
+</form>
+
+<p class="hint">After uploading, the API answers with JSON containing <code>imagePath</code>.
+    View the image at <code>/api/products/{id}/image</code>.</p>
+
+<script>
+    document.getElementById('uploadForm').addEventListener('submit', function () {
+        var id = document.getElementById('productId').value;
+        this.action = '/api/products/' + encodeURIComponent(id) + '/image';
+    });
+</script>
+</body>
+</html>

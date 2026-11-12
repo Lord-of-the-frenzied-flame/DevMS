@@ -139,7 +139,7 @@ class OrderServiceTest {
     @Test
     void cancelOrder_restoresStock() {
         Order order = pendingOrderWith(wallet, 2);
-        when(orderRepository.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
         when(productRepository.findAllByIdForUpdate(anyCollection())).thenReturn(List.of(wallet));
 
         OrderResponse response = orderService.updateStatus(50L, OrderStatus.CANCELLED);
@@ -152,7 +152,7 @@ class OrderServiceTest {
     void cancelOrder_twice_isRejected_soStockIsNotRestoredTwice() {
         Order order = pendingOrderWith(wallet, 2);
         order.setStatus(OrderStatus.CANCELLED);
-        when(orderRepository.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.updateStatus(50L, OrderStatus.CANCELLED))
                 .isInstanceOf(BusinessException.class)
@@ -163,7 +163,7 @@ class OrderServiceTest {
     @Test
     void updateStatus_illegalTransition_isRejected() {
         Order order = pendingOrderWith(wallet, 1);
-        when(orderRepository.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.updateStatus(50L, OrderStatus.DELIVERED))
                 .isInstanceOf(BusinessException.class)
@@ -174,7 +174,7 @@ class OrderServiceTest {
     void deleteOrder_shipped_isRejected() {
         Order order = pendingOrderWith(wallet, 1);
         order.setStatus(OrderStatus.SHIPPED);
-        when(orderRepository.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.deleteOrder(50L))
                 .isInstanceOf(BusinessException.class)

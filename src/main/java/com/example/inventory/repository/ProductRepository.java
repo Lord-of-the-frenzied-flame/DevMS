@@ -1,5 +1,6 @@
 package com.example.inventory.repository;
 
+import com.example.inventory.dto.response.PopularProductResponse;
 import com.example.inventory.entity.Product;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -28,6 +29,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Page<Product> findByStockQuantityLessThanEqual(Integer threshold, Pageable pageable);
 
     boolean existsByCategoryId(Long categoryId);
+
+    /** Derived query across the @ManyToMany: products that a given customer has favourited. */
+    Page<Product> findByFavoredById(Long customerId, Pageable pageable);
 
     // ---------- Custom JPQL queries ----------
 
@@ -58,6 +62,19 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
      * product can never be oversold. Ordering by id makes every transaction
      * lock rows in the same order, which avoids deadlocks.
      */
+    /**
+     * Most popular products: how many customers have each product as a
+     * favourite (JOIN over the @ManyToMany), most popular first.
+     */
+    @Query(value = """
+            SELECT new com.example.inventory.dto.response.PopularProductResponse(p.id, p.name, COUNT(c))
+            FROM Product p JOIN p.favoredBy c
+            GROUP BY p.id, p.name
+            ORDER BY COUNT(c) DESC, p.id ASC
+            """,
+            countQuery = "SELECT COUNT(DISTINCT p) FROM Product p JOIN p.favoredBy c")
+    Page<PopularProductResponse> findMostFavorited(Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Product p WHERE p.id IN :ids ORDER BY p.id")
     List<Product> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);

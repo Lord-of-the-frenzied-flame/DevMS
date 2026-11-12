@@ -29,6 +29,7 @@ everything can be tested in **Swagger UI** or **Postman**.
 15. [Running the tests](#15-running-the-tests)
 16. [Configuration](#16-configuration)
 17. [University Requirements Compliance Checklist](#17-university-requirements-compliance-checklist)
+18. [Midterm Assignment Checklist](#18-midterm-assignment-checklist)
 
 ---
 
@@ -52,6 +53,7 @@ No Lombok, no field injection, no extra infrastructure.
 
 - CRUD for products, categories, customers and orders
 - Orders with many products (Order ⟷ Product many-to-many through `OrderItem`)
+- Customer wishlists: favourite products (a real `@ManyToMany` with a join table) and a "most popular products" report
 - Stock tracking: stock is deducted when an order is placed and restored when it is cancelled
 - **No overselling** under concurrent orders (row locks + optimistic versioning)
 - Order status lifecycle with clear, enforced transitions
@@ -61,8 +63,8 @@ No Lombok, no field injection, no extra infrastructure.
 - Customer spending report and "high-value orders" report (custom JPQL)
 - Server-side pagination and sorting with a whitelist of sort fields
 - Bean validation on every request DTO + structured JSON errors (400, 404, 405, 409, 413, 415, 500)
-- Swagger UI with a working file-upload form
-- 80+ automated tests
+- Swagger UI with a working file-upload form, plus a plain HTML upload page (`/upload.html`)
+- 90+ automated tests
 
 ## 3. Architecture
 
@@ -89,18 +91,28 @@ src/main/java/com/example/inventory/
 ├── InventoryApplication.java
 ├── controller/   ProductController, CategoryController, CustomerController, OrderController
 ├── service/      ProductService, CategoryService, CustomerService, OrderService,
-│                 FileStorageService, PageableFactory
+│                 FileStorageService
 ├── repository/   ProductRepository, CategoryRepository, CustomerRepository,
 │                 OrderRepository, OrderItemRepository
 ├── entity/       Product, Category, Customer, Order, OrderItem, OrderStatus
 ├── dto/request/  ProductRequest, CategoryRequest, CustomerRequest, OrderRequest, OrderItemRequest,
 │                 OrderStatusUpdateRequest, StockAdjustmentRequest, PageParams
 ├── dto/response/ ProductResponse, CategoryResponse, CustomerResponse, CustomerSpendingResponse,
-│                 OrderResponse, OrderItemResponse, ImageUploadResponse, PageResponse, ErrorResponse
+│                 OrderResponse, OrderItemResponse, ImageUploadResponse, PageResponse, ErrorResponse,
+│                 PopularProductResponse
 ├── exception/    GlobalExceptionHandler, ResourceNotFoundException, BusinessException,
 │                 BadRequestException, FileStorageException
-└── config/       OpenApiConfig, AppConfig
+├── config/       OpenApiConfig, AppConfig
+└── util/         PageableFactory (stateless helper, not a Spring bean)
+
+src/main/resources/
+├── application.properties, schema.sql, data.sql
+└── static/upload.html   plain HTML form with enctype="multipart/form-data"
 ```
+
+Every class in `controller/`, `service/`, `repository/` and `config/` carries its stereotype annotation
+(`@RestController`, `@Service`, `@Repository`, `@Configuration`). The only helper without one,
+`PageableFactory`, lives in `util/` for exactly that reason.
 
 Design decisions:
 
@@ -110,7 +122,7 @@ Design decisions:
 - **No lazy-loading errors.** `spring.jpa.open-in-view=false`; all mapping to DTOs happens inside
   `@Transactional` service methods. `hibernate.default_batch_fetch_size=50` and an `@EntityGraph`
   on `OrderRepository.findWithDetailsById` avoid N+1 queries.
-- **All `@ManyToOne` are `LAZY`.** Collections (`@OneToMany`) are lazy by default.
+- **All `@ManyToOne` are `LAZY`.** Collections (`@OneToMany`, `@ManyToMany`) are lazy by default.
 - **Cascades only where it makes sense:** `Order → OrderItem` uses `CascadeType.ALL` + `orphanRemoval`
   (items belong to the order). Categories, products and customers are *never* deleted by cascade;
   the service refuses to delete them while they are still in use (HTTP 409).
@@ -125,6 +137,8 @@ erDiagram
     CUSTOMERS  ||--o{ ORDERS : "places"
     ORDERS     ||--|{ ORDER_ITEMS : "contains"
     PRODUCTS   ||--o{ ORDER_ITEMS : "appears in"
+    CUSTOMERS  ||--o{ CUSTOMER_FAVORITE_PRODUCTS : "favourites"
+    PRODUCTS   ||--o{ CUSTOMER_FAVORITE_PRODUCTS : "favourited by"
 
     CATEGORIES {
         bigint id PK
@@ -162,6 +176,10 @@ erDiagram
         int quantity
         numeric unit_price
     }
+    CUSTOMER_FAVORITE_PRODUCTS {
+        bigint customer_id PK, FK
+        bigint product_id PK, FK
+    }
 ```
 
 | Relationship | Mapping | Where |
@@ -174,6 +192,12 @@ erDiagram
 | OrderItem → Order | `@ManyToOne(fetch = LAZY)` | `OrderItem.order` |
 | OrderItem → Product | `@ManyToOne(fetch = LAZY)` | `OrderItem.product` |
 | Order ⟷ Product | many-to-many **through** the `OrderItem` join entity | `order_items` table |
+| Customer ⟷ Product (favourites) | **`@ManyToMany`** + `@JoinTable(customer_favorite_products)`, owning side | `Customer.favoriteProducts` |
+| Product ⟷ Customer (favourites) | **`@ManyToMany(mappedBy = "favoriteProducts")`**, inverse side | `Product.favoredBy` |
+
+So the model uses three relationship types: `@OneToMany`, `@ManyToOne` and `@ManyToMany`.
+Orders use a join *entity* (`OrderItem`) because each line needs extra columns (quantity, unit price);
+favourites use a plain `@ManyToMany` because the link itself has no extra data.
 
 ## 5. Database setup (macOS)
 
@@ -199,7 +223,7 @@ CREATE DATABASE inventory_db OWNER inventory_user;
 **You do not need to create tables.** On startup the app runs:
 
 - `src/main/resources/schema.sql` – `CREATE TABLE IF NOT EXISTS ...` (never drops or changes existing data)
-- `src/main/resources/data.sql` – sample categories, 7 products and 3 customers; every insert is
+- `src/main/resources/data.sql` – sample categories, 7 products, 3 customers and a few favourites; every insert is
   guarded by `WHERE NOT EXISTS`, so restarting the app never creates duplicates
 
 Hibernate runs with `ddl-auto=validate`: it only checks that the entities match the tables and never
@@ -244,6 +268,9 @@ The API runs at `http://localhost:8080`. Quick check:
 curl http://localhost:8080/api/products
 ```
 
+If port 8080 is already used by another program ("Port 8080 was already in use"), pick another port
+for one run with `SERVER_PORT=8081 mvn spring-boot:run`, or set `SERVER_PORT` in `.env`.
+
 ## 8. Swagger UI
 
 Open **http://localhost:8080/swagger-ui/index.html**
@@ -265,6 +292,7 @@ Open **http://localhost:8080/swagger-ui/index.html**
 | DELETE | `/api/products/{id}` | Delete product (409 if used in orders) | 204 |
 | GET | `/api/products/search` | Search by `name`, `categoryId`, `minPrice`, `maxPrice`, `inStock` | 200 |
 | GET | `/api/products/low-stock?threshold=5` | Products with stock ≤ threshold | 200 |
+| GET | `/api/products/popular` | Products ranked by how many customers favourited them | 200 |
 | PATCH | `/api/products/{id}/stock` | Add/remove stock: `{"adjustment": 10}` | 200 |
 | POST | `/api/products/{id}/image` | Upload image (multipart field `file`) | 201 |
 | GET | `/api/products/{id}/image` | Download/display image | 200 |
@@ -290,6 +318,9 @@ Open **http://localhost:8080/swagger-ui/index.html**
 | POST | `/api/customers` | Create (email must be valid and unique) | 201 |
 | PUT | `/api/customers/{id}` | Update | 200 |
 | DELETE | `/api/customers/{id}` | Delete (409 if they have orders) | 204 |
+| GET | `/api/customers/{id}/favorites` | Favourite products (paginated + sorted) | 200 |
+| PUT | `/api/customers/{id}/favorites/{productId}` | Add a favourite (idempotent) | 204 |
+| DELETE | `/api/customers/{id}/favorites/{productId}` | Remove a favourite (404 if not a favourite) | 204 |
 
 ### Orders
 
@@ -452,6 +483,15 @@ Rules (implemented in `FileStorageService`):
 
 6. Open http://localhost:8080/api/products/1/image in the browser to see the image.
 
+### With the HTML upload form (`enctype="multipart/form-data"`)
+
+1. Start the app and open http://localhost:8080/upload.html
+2. Enter the product id, choose a JPG/PNG, click **Upload**
+3. The browser submits a classic `<form method="post" enctype="multipart/form-data">` with the field
+   `file`; the JSON response with `imagePath` is shown
+
+The page is `src/main/resources/static/upload.html`.
+
 ### With Postman
 
 1. New request: **POST** `http://localhost:8080/api/products/1/image`
@@ -560,6 +600,12 @@ PENDING ──► CONFIRMED ──► SHIPPED ──► DELIVERED
 Because CANCELLED is a final state and deletion of a cancelled order does not restock, the same stock
 can never be returned twice.
 
+This also holds under concurrency: `updateStatus` and `deleteOrder` load the order with
+`OrderRepository.findByIdForUpdate` (`@Lock(PESSIMISTIC_WRITE)`). If two "cancel" requests arrive at the
+same moment, the second waits for the first to commit, then sees `CANCELLED` and is rejected with 409.
+The test `concurrentCancels_restoreStockOnlyOnce` fires 8 simultaneous cancellations and checks that
+exactly one succeeds and the stock is restored only once.
+
 ## 14. Error format
 
 All errors are produced by `GlobalExceptionHandler` (`@RestControllerAdvice`):
@@ -594,8 +640,9 @@ so they don't need PostgreSQL running and never touch your real data. Uploaded t
 | `service/OrderServiceTest` | Unit (Mockito) | valid order + total + stock deduction, insufficient stock, unknown customer/product, cancel restores stock, double cancel, illegal transitions |
 | `service/FileStorageServiceTest` | Unit | saves to disk with UUID, auto-creates folder, rejects bad types / fake images / empty files / path traversal |
 | `controller/ProductControllerTest` | Web layer (`@WebMvcTest`) | 201/200/204/400/404/409 codes, validation errors, malformed JSON, pagination params, multipart upload |
-| `repository/RepositoryQueryTest` | `@DataJpaTest` | all derived queries, all `@Query` methods, locking query, pagination + sorting metadata |
-| `integration/OrderFlowIntegrationTest` | `@SpringBootTest` | full order flow, insufficient stock, **transaction rollback**, cancel/delete restock rules, **concurrent orders** |
+| `repository/RepositoryQueryTest` | `@DataJpaTest` | all derived queries, all `@Query` methods, locking query, pagination + sorting metadata, `@ManyToMany` join table + favourites queries |
+| `integration/FavoritesIntegrationTest` | `@SpringBootTest` | add/list/remove favourites, idempotency, 404s, popular products, join-table cleanup on delete, HTML upload page |
+| `integration/OrderFlowIntegrationTest` | `@SpringBootTest` | full order flow, insufficient stock, **transaction rollback**, cancel/delete restock rules, **concurrent orders**, **concurrent cancellations** |
 | `integration/ProductApiIntegrationTest` | `@SpringBootTest` | product CRUD, search, pagination, **real image upload + download**, invalid files, categories, customers, unique email, 404/405, Swagger docs |
 
 ## 16. Configuration
@@ -627,7 +674,7 @@ Only `.env.example` (with placeholder values) is in the repository.
 |---|---|---|
 | 1 | Java 21, Spring Boot 3.x, Maven | `pom.xml` (`java.version=21`, parent `spring-boot-starter-parent 3.3.5`) |
 | 2 | Spring Web, Data JPA, PostgreSQL, Hibernate, Validation, Swagger, Test | `pom.xml` dependencies |
-| 3 | Layered packages | `controller/`, `service/`, `repository/`, `entity/`, `dto/request`, `dto/response`, `exception/`, `config/` |
+| 3 | Layered packages | `controller/`, `service/`, `repository/`, `entity/`, `dto/request`, `dto/response`, `exception/`, `config/`, `util/` |
 | 4 | `@RestController` | `ProductController`, `CategoryController`, `CustomerController`, `OrderController` |
 | 5 | `@Service` | `ProductService`, `CategoryService`, `CustomerService`, `OrderService`, `FileStorageService` |
 | 6 | Repositories extend `JpaRepository` + `@Repository` | all 5 interfaces in `repository/` |
@@ -638,10 +685,11 @@ Only `.env.example` (with placeholder values) is in the repository.
 | 11 | 5 entities | `Category`, `Product`, `Customer`, `Order`, `OrderItem` (+ enum `OrderStatus`) |
 | 12 | `@OneToMany` / `@ManyToOne` (all 7 listed) | `Category.products`, `Product.category`, `Customer.orders`, `Order.customer`, `Order.items`, `OrderItem.order`, `OrderItem.product` |
 | 13 | Order–Product many-to-many through OrderItem | `OrderItem` entity, `order_items` table |
+| 13a | Real `@ManyToMany` | `Customer.favoriteProducts` (`@JoinTable customer_favorite_products`) ⟷ `Product.favoredBy` |
 | 14 | Cascades, FKs, fetch strategies | `Order.items` cascade ALL + orphanRemoval; FKs in `schema.sql`; all `@ManyToOne(fetch = LAZY)` |
 | 15 | No JSON recursion | entities never serialized; DTO mappers |
-| 16 | ≥ 2 derived queries | `ProductRepository.findByCategoryId`, `findByNameContainingIgnoreCase`, `findByStockQuantityLessThanEqual`, `existsByCategoryId`; `CustomerRepository.existsByEmailIgnoreCase`, `findByLastNameContainingIgnoreCase`; `OrderRepository.findByStatus`, `findByCustomerId`; `OrderItemRepository.existsByProductId` … |
-| 17 | ≥ 2 `@Query` (JPQL, named params) | `ProductRepository.search` (price range + optional category), `ProductRepository.findAllByIdForUpdate`, `OrderRepository.findOrdersWithTotalAtLeast`, `calculateTotalSpentByCustomer`, `countOrdersByCustomer` |
+| 16 | ≥ 2 derived queries | `ProductRepository.findByCategoryId`, `findByFavoredById`, `findByNameContainingIgnoreCase`, `findByStockQuantityLessThanEqual`, `existsByCategoryId`; `CustomerRepository.existsByEmailIgnoreCase`, `findByLastNameContainingIgnoreCase`; `OrderRepository.findByStatus`, `findByCustomerId`; `OrderItemRepository.existsByProductId` … |
+| 17 | ≥ 2 `@Query` (JPQL, named params) | `ProductRepository.search` (price range + optional category), `ProductRepository.findAllByIdForUpdate`, `ProductRepository.findMostFavorited`, `OrderRepository.findByIdForUpdate`, `OrderRepository.findOrdersWithTotalAtLeast`, `calculateTotalSpentByCustomer`, `countOrdersByCustomer` |
 | 18 | Tests for queries | `RepositoryQueryTest` |
 | 19 | All CRUD endpoints in the spec | section 9; the 4 controllers |
 | 20 | `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` | all controllers |
@@ -652,24 +700,49 @@ Only `.env.example` (with placeholder values) is in the repository.
 | 25 | Valid + unique email | `CustomerRequest.email` (`@Email`), `CustomerService.createCustomer/updateCustomer` + DB unique constraint |
 | 26 | Quantity ≥ 1, non-empty order, category name not blank | `OrderItemRequest.quantity`, `OrderRequest.items` (`@NotEmpty`), `CategoryRequest.name` |
 | 27 | `@RestControllerAdvice` structured errors | `GlobalExceptionHandler`, `ErrorResponse` |
-| 28 | MultipartFile upload via `@RequestParam`, multipart/form-data | `ProductController.uploadImage` |
+| 28 | MultipartFile upload via `@RequestParam`, multipart/form-data | `ProductController.uploadImage`; HTML form `static/upload.html` |
 | 29 | JPG/JPEG/PNG only, reject others, max size | `FileStorageService.validateImage`, `application.properties` (5 MB) |
 | 30 | UUID names, saved to `uploads/`, dir auto-created | `FileStorageService.storeProductImage`, constructor |
 | 31 | Path stored in DB, returned in response | `ProductService.uploadImage`, `Product.imagePath`, `ImageUploadResponse` |
 | 32 | Path traversal prevention | `FileStorageService.resolveSafely`, file-name checks |
 | 33 | Retrieve images | `GET /api/products/{id}/image` → `ProductController.getImage` |
-| 34 | `Pageable`, `PageRequest`, `Sort`, `Page<T>` | `PageableFactory.create`, repository methods returning `Page<T>` |
+| 34 | `Pageable`, `PageRequest`, `Sort`, `Page<T>` | `util/PageableFactory.create`, repository methods returning `Page<T>` |
 | 35 | Pagination metadata | `PageResponse` (`content`, `pageNumber`, `pageSize`, `totalElements`, `totalPages`, `last`) |
 | 36 | Validate params + whitelist sort fields | `PageParams` (`@Min`, `@Max`, `@Pattern`), `SORTABLE_FIELDS` in each service |
 | 37 | `@Transactional` on writes, `readOnly = true` on reads | every service method |
 | 38 | Atomic order creation in 7 steps | `OrderService.createOrder` |
 | 39 | Rollback on failure | `OrderFlowIntegrationTest.createOrder_failureAfterStockDeduction_rollsBackEverything` |
 | 40 | Prevent overselling | `@Lock(PESSIMISTIC_WRITE)` on `findAllByIdForUpdate` + `@Version` on `Product`; `concurrentOrders_neverOversell` test |
-| 41 | Cancellation / restock rules, no double restock | `OrderStatus.allowedNextStatuses`, `OrderService.updateStatus/deleteOrder` (section 13) |
+| 41 | Cancellation / restock rules, no double restock | `OrderStatus.allowedNextStatuses`, `OrderService.updateStatus/deleteOrder` with `OrderRepository.findByIdForUpdate` row lock (section 13); `concurrentCancels_restoreStockOnlyOnce` test |
 | 42 | Swagger UI at `/swagger-ui/index.html`, multipart testable | springdoc + `OpenApiConfig`; `consumes = multipart/form-data` on upload |
 | 43 | Tests (all 15 listed areas) | section 15 |
 | 44 | Isolated test DB | `application-test.properties` (H2, `create-drop`) |
 | 45 | PostgreSQL + env-var config, `.env.example`, `.gitignore` | `application.properties`, `.env.example`, `.gitignore` |
 | 46 | Safe initialization, no data loss | `schema.sql` (`IF NOT EXISTS`), `data.sql` (`WHERE NOT EXISTS`), `ddl-auto=validate` |
-| 47 | Sample data | `data.sql` (4 categories, 7 products, 3 customers) |
+| 47 | Sample data | `data.sql` (4 categories, 7 products, 3 customers, 3 favourites) |
 | 48 | No Lombok, BigDecimal for money | entities and DTOs |
+
+## 18. Midterm Assignment Checklist
+
+Maps every mandatory point of the course's midterm specification to the code.
+
+| Midterm requirement | Where it is implemented |
+|---|---|
+| **1. Layered architecture** (controller, service, repository, entity) | packages `controller/`, `service/`, `repository/`, `entity/` (+ `dto/`, `exception/`, `config/`, `util/`) |
+| **1. Stereotype annotations** | `@RestController` on the 4 controllers, `@Service` on the 5 services, `@Repository` on the 5 repositories, `@Configuration` on `OpenApiConfig` and `AppConfig`, `@RestControllerAdvice` on `GlobalExceptionHandler` |
+| **1. Constructor injection, no field `@Autowired`** | every controller and service has `private final` fields set in its constructor; `grep -r "@Autowired" src/main` finds nothing |
+| **2. ≥ 3 entities** | 5 entities: `Category`, `Product`, `Customer`, `Order`, `OrderItem` |
+| **2. ≥ 2 relationship types** | `@OneToMany` / `@ManyToOne` (Category–Product, Customer–Order, Order–OrderItem, OrderItem–Product) **and** `@ManyToMany` (`Customer.favoriteProducts` ⟷ `Product.favoredBy`) |
+| **2. Repositories extend Spring Data interface** | all 5 repositories extend `JpaRepository` |
+| **2. ≥ 2 method-name queries** | e.g. `ProductRepository.findByCategoryId`, `findByNameContainingIgnoreCase`, `findByFavoredById`; `OrderRepository.findByCustomerIdAndStatus`; `CustomerRepository.existsByEmailIgnoreCaseAndIdNot` |
+| **2. ≥ 2 custom `@Query`** | `ProductRepository.search`, `findMostFavorited`, `findAllByIdForUpdate`; `OrderRepository.findOrdersWithTotalAtLeast`, `calculateTotalSpentByCustomer`, `countOrdersByCustomer`, `findByIdForUpdate` |
+| **2. `@Transactional` on modifying methods** | every create/update/delete method in `ProductService`, `CategoryService`, `CustomerService`, `OrderService`; reads use `readOnly = true` |
+| **3. `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping`** | all 4 controllers (e.g. `ProductController`) |
+| **3. `@PathVariable`** | e.g. `ProductController.getProduct(@PathVariable Long id)` |
+| **3. `@RequestParam`** (filter / search / file) | `ProductController.searchProducts` (`name`, `minPrice`, …), `uploadImage(@RequestParam("file") MultipartFile file)` |
+| **3. `@RequestBody` / `@ModelAttribute`** | `@RequestBody` on every create/update; `@ModelAttribute PageParams` on every list endpoint |
+| **4. JSR-303 validation + `@Valid`** | `@NotNull`, `@NotBlank`, `@Size`, `@Min`, `@Email`, … in `dto/request/*`; `@Valid` before every `@RequestBody` and `@ModelAttribute` |
+| **4. File upload with `MultipartFile` and `enctype="multipart/form-data"`** | `POST /api/products/{id}/image` (`consumes = multipart/form-data`); HTML form `static/upload.html` |
+| **4. File physically stored, path in database** | `FileStorageService.storeProductImage` writes to `uploads/products/<uuid>.<ext>`; `ProductService.uploadImage` saves the path in `products.image_path` |
+| **4. Server-side pagination & sorting with `Pageable` and `Sort`** | `util/PageableFactory` builds `PageRequest.of(page, size, Sort)`; repositories return `Page<T>`; e.g. `GET /api/products?page=0&size=10&sortBy=price&direction=asc` |
+

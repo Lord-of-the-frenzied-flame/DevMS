@@ -5,6 +5,7 @@ import com.example.inventory.dto.request.PageParams;
 import com.example.inventory.dto.response.CustomerResponse;
 import com.example.inventory.dto.response.CustomerSpendingResponse;
 import com.example.inventory.dto.response.PageResponse;
+import com.example.inventory.dto.response.ProductResponse;
 import com.example.inventory.service.CustomerService;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springdoc.core.annotations.ParameterObject;
@@ -54,6 +55,28 @@ public class CustomerController {
     @Operation(summary = "Total amount a customer has spent (cancelled orders excluded)")
     public CustomerSpendingResponse getSpending(@PathVariable Long id) {
         return customerService.getSpending(id);
+    }
+
+    @GetMapping("/{id}/favorites")
+    @Operation(summary = "List the customer's favourite products (paginated). sortBy: id, name, price, stockQuantity")
+    public PageResponse<ProductResponse> getFavoriteProducts(
+            @PathVariable Long id,
+            @Valid @ParameterObject @ModelAttribute PageParams pageParams) {
+        return customerService.getFavoriteProducts(id, pageParams);
+    }
+
+    @PutMapping("/{id}/favorites/{productId}")
+    @Operation(summary = "Add a product to the customer's favourites (idempotent)")
+    public ResponseEntity<Void> addFavoriteProduct(@PathVariable Long id, @PathVariable Long productId) {
+        customerService.addFavoriteProduct(id, productId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{id}/favorites/{productId}")
+    @Operation(summary = "Remove a product from the customer's favourites")
+    public ResponseEntity<Void> removeFavoriteProduct(@PathVariable Long id, @PathVariable Long productId) {
+        customerService.removeFavoriteProduct(id, productId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping

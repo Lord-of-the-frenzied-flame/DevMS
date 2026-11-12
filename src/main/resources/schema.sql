@@ -51,9 +51,19 @@ CREATE TABLE IF NOT EXISTS order_items (
     CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products (id)
 );
 
+-- @ManyToMany join table: Customer.favoriteProducts <-> Product.favoredBy
+CREATE TABLE IF NOT EXISTS customer_favorite_products (
+    customer_id BIGINT NOT NULL,
+    product_id  BIGINT NOT NULL,
+    CONSTRAINT pk_customer_favorite_products PRIMARY KEY (customer_id, product_id),
+    CONSTRAINT fk_favorites_customer FOREIGN KEY (customer_id) REFERENCES customers (id),
+    CONSTRAINT fk_favorites_product  FOREIGN KEY (product_id)  REFERENCES products (id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_category   ON products (category_id);
 CREATE INDEX IF NOT EXISTS idx_products_price      ON products (price);
 CREATE INDEX IF NOT EXISTS idx_orders_customer     ON orders (customer_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status       ON orders (status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order   ON order_items (order_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items (product_id);
+CREATE INDEX IF NOT EXISTS idx_favorites_product   ON customer_favorite_products (product_id);

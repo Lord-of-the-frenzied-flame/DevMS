@@ -20,6 +20,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,6 +59,8 @@ class OrderFlowIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Autowired
     private OrderService orderService;
     @Autowired
     private CategoryRepository categoryRepository;
@@ -78,6 +81,7 @@ class OrderFlowIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("DELETE FROM customer_favorite_products");
         orderItemRepository.deleteAllInBatch();
         orderRepository.deleteAllInBatch();
         productRepository.deleteAllInBatch();
@@ -151,13 +155,13 @@ class OrderFlowIntegrationTest {
         // Stock is deducted on the entities BEFORE orderRepository.save(...) is called.
         // Making save() fail proves the whole transaction (including stock) is rolled back.
         // (@SpyBean is reset automatically after each test.)
-        doThrow(new IllegalStateException("Simulated database failure"))
+        doThrow(new DataAccessResourceFailureException("Simulated database failure"))
                 .when(orderRepository).save(any(Order.class));
 
         assertThatThrownBy(() -> orderService.createOrder(new OrderRequest(customerId, List.of(
                 new OrderItemRequest(walletId, 2),
                 new OrderItemRequest(beltId, 1)))))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(DataAccessResourceFailureException.class)
                 .hasMessage("Simulated database failure");
 
         assertThat(stockOf(walletId)).isEqualTo(5);
@@ -284,6 +288,45 @@ class OrderFlowIntegrationTest {
         assertThat(succeeded.get()).isBetween(1, 5);
         assertThat(stockOf(walletId)).isEqualTo(5 - succeeded.get());
         assertThat(orderRepository.count()).isEqualTo(succeeded.get());
+    }
+
+    @Test
+    void concurrentCancels_restoreStockOnlyOnce() throws Exception {
+        Long orderId = orderService.createOrder(new OrderRequest(customerId,
+                List.of(new OrderItemRequest(walletId, 3)))).id();
+        assertThat(stockOf(walletId)).isEqualTo(2);
+
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger cancelled = new AtomicInteger();
+        AtomicInteger rejected = new AtomicInteger();
+        try {
+            List<Future<Void>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        orderService.updateStatus(orderId, com.example.inventory.entity.OrderStatus.CANCELLED);
+                        cancelled.incrementAndGet();
+                    } catch (BusinessException | ConcurrencyFailureException e) {
+                        rejected.incrementAndGet(); // "already CANCELLED" or lock conflict
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<Void> f : futures) {
+                f.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // exactly one cancellation wins; the 3 units are put back once, not 8 times
+        assertThat(cancelled.get()).isEqualTo(1);
+        assertThat(rejected.get()).isEqualTo(threads - 1);
+        assertThat(stockOf(walletId)).isEqualTo(5);
     }
 
     private int stockOf(Long productId) {

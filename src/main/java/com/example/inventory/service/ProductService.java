@@ -5,8 +5,10 @@ import com.example.inventory.dto.request.ProductRequest;
 import com.example.inventory.dto.request.StockAdjustmentRequest;
 import com.example.inventory.dto.response.ImageUploadResponse;
 import com.example.inventory.dto.response.PageResponse;
+import com.example.inventory.dto.response.PopularProductResponse;
 import com.example.inventory.dto.response.ProductResponse;
 import com.example.inventory.entity.Category;
+import com.example.inventory.entity.Customer;
 import com.example.inventory.entity.Product;
 import com.example.inventory.exception.BadRequestException;
 import com.example.inventory.exception.BusinessException;
@@ -16,13 +18,16 @@ import com.example.inventory.repository.OrderItemRepository;
 import com.example.inventory.repository.ProductRepository;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import com.example.inventory.util.PageableFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -113,6 +118,14 @@ public class ProductService {
                 ProductResponse::from);
     }
 
+    /** Products ranked by how many customers have them as a favourite (custom @Query). */
+    @Transactional(readOnly = true)
+    public PageResponse<PopularProductResponse> getMostFavoritedProducts(PageParams pageParams) {
+        // ordering is fixed by the query itself (most favourites first), so no client sort here
+        Pageable pageable = PageRequest.of(pageParams.getPage(), pageParams.getSize());
+        return PageResponse.from(productRepository.findMostFavorited(pageable), row -> row);
+    }
+
     // ------------------------------------------------------------ writes
 
     @Transactional
@@ -168,6 +181,10 @@ public class ProductService {
         Product product = findProduct(id);
         if (orderItemRepository.existsByProductId(id)) {
             throw new BusinessException("Product " + id + " cannot be deleted because it is part of existing orders");
+        }
+        // remove the product from every customer's favourites (join-table rows) first
+        for (Customer customer : List.copyOf(product.getFavoredBy())) {
+            customer.removeFavoriteProduct(product);
         }
         String imagePath = product.getImagePath();
         productRepository.delete(product);

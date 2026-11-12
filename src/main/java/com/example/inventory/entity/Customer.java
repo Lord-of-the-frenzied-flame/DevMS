@@ -5,11 +5,16 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "customers")
@@ -38,6 +43,20 @@ public class Customer {
      */
     @OneToMany(mappedBy = "customer")
     private List<Order> orders = new ArrayList<>();
+
+    /**
+     * Wishlist: products the customer has marked as favourites.
+     * A real @ManyToMany (a customer has many favourites, a product is the
+     * favourite of many customers), stored in the join table
+     * customer_favorite_products. Customer is the owning side, so adding or
+     * removing a product here inserts or deletes a join-table row.
+     */
+    @ManyToMany
+    @JoinTable(
+            name = "customer_favorite_products",
+            joinColumns = @JoinColumn(name = "customer_id"),
+            inverseJoinColumns = @JoinColumn(name = "product_id"))
+    private Set<Product> favoriteProducts = new LinkedHashSet<>();
 
     protected Customer() {
         // required by JPA
@@ -92,5 +111,27 @@ public class Customer {
 
     public List<Order> getOrders() {
         return orders;
+    }
+
+    public Set<Product> getFavoriteProducts() {
+        return favoriteProducts;
+    }
+
+    /** Adds a favourite and keeps both sides in sync. Returns false if it was already a favourite. */
+    public boolean addFavoriteProduct(Product product) {
+        boolean added = favoriteProducts.add(product);
+        if (added) {
+            product.getFavoredBy().add(this);
+        }
+        return added;
+    }
+
+    /** Removes a favourite and keeps both sides in sync. Returns false if it was not a favourite. */
+    public boolean removeFavoriteProduct(Product product) {
+        boolean removed = favoriteProducts.remove(product);
+        if (removed) {
+            product.getFavoredBy().remove(this);
+        }
+        return removed;
     }
 }

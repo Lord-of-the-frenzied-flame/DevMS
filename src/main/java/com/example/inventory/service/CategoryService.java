@@ -10,6 +10,7 @@ import com.example.inventory.exception.BusinessException;
 import com.example.inventory.exception.ResourceNotFoundException;
 import com.example.inventory.repository.CategoryRepository;
 import com.example.inventory.repository.ProductRepository;
+import com.example.inventory.util.PageableFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

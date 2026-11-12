@@ -69,3 +69,14 @@ WHERE NOT EXISTS (SELECT 1 FROM customers WHERE email = 'giorgi.kapanadze@exampl
 INSERT INTO customers (first_name, last_name, email, phone)
 SELECT 'Anna', 'Smith', 'anna.smith@example.com', '+447700900123'
 WHERE NOT EXISTS (SELECT 1 FROM customers WHERE email = 'anna.smith@example.com');
+
+-- Favourite products (@ManyToMany join table)
+INSERT INTO customer_favorite_products (customer_id, product_id)
+SELECT c.id, p.id FROM customers c, products p
+WHERE c.email = 'nino.beridze@example.com' AND p.name IN ('Classic Bifold Wallet', 'Leather Tote Bag')
+  AND NOT EXISTS (SELECT 1 FROM customer_favorite_products f WHERE f.customer_id = c.id AND f.product_id = p.id);
+
+INSERT INTO customer_favorite_products (customer_id, product_id)
+SELECT c.id, p.id FROM customers c, products p
+WHERE c.email = 'giorgi.kapanadze@example.com' AND p.name = 'Classic Bifold Wallet'
+  AND NOT EXISTS (SELECT 1 FROM customer_favorite_products f WHERE f.customer_id = c.id AND f.product_id = p.id);

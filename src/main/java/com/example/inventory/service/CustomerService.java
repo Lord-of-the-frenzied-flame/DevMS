@@ -5,14 +5,18 @@ import com.example.inventory.dto.request.PageParams;
 import com.example.inventory.dto.response.CustomerResponse;
 import com.example.inventory.dto.response.CustomerSpendingResponse;
 import com.example.inventory.dto.response.PageResponse;
+import com.example.inventory.dto.response.ProductResponse;
 import com.example.inventory.entity.Customer;
 import com.example.inventory.entity.OrderStatus;
+import com.example.inventory.entity.Product;
 import com.example.inventory.exception.BusinessException;
 import com.example.inventory.exception.ResourceNotFoundException;
 import com.example.inventory.repository.CustomerRepository;
 import com.example.inventory.repository.OrderRepository;
+import com.example.inventory.repository.ProductRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import com.example.inventory.util.PageableFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,10 +32,14 @@ public class CustomerService {
 
     private final CustomerRepository customerRepository;
     private final OrderRepository orderRepository;
+    private final ProductRepository productRepository;
 
-    public CustomerService(CustomerRepository customerRepository, OrderRepository orderRepository) {
+    public CustomerService(CustomerRepository customerRepository,
+                           OrderRepository orderRepository,
+                           ProductRepository productRepository) {
         this.customerRepository = customerRepository;
         this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
     }
 
     @Transactional(readOnly = true)
@@ -94,6 +102,41 @@ public class CustomerService {
             throw new BusinessException("Customer " + id + " cannot be deleted because they have orders");
         }
         customerRepository.delete(customer);
+    }
+
+    // ------------------------------------------------------------ favourites (@ManyToMany)
+
+    /** The customer's favourite products, paginated and sorted (derived query over the join table). */
+    @Transactional(readOnly = true)
+    public PageResponse<ProductResponse> getFavoriteProducts(Long customerId, PageParams pageParams) {
+        findCustomer(customerId);
+        Pageable pageable = PageableFactory.create(pageParams, ProductService.SORTABLE_FIELDS);
+        return PageResponse.from(productRepository.findByFavoredById(customerId, pageable), ProductResponse::from);
+    }
+
+    /** Adds a product to the customer's favourites. Adding it twice is harmless (idempotent). */
+    @Transactional
+    public void addFavoriteProduct(Long customerId, Long productId) {
+        Customer customer = findCustomer(customerId);
+        customer.addFavoriteProduct(findProduct(productId));
+    }
+
+    /** Removes a product from the customer's favourites; 404 if it was not a favourite. */
+    @Transactional
+    public void removeFavoriteProduct(Long customerId, Long productId) {
+        Customer customer = findCustomer(customerId);
+        Product product = findProduct(productId);
+        if (!customer.removeFavoriteProduct(product)) {
+            throw new ResourceNotFoundException(
+                    "Product " + productId + " is not in the favourites of customer " + customerId);
+        }
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private Product findProduct(Long id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product", id));
     }
 
     private Customer findCustomer(Long id) {

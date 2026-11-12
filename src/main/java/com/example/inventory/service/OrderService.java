@@ -18,6 +18,7 @@ import com.example.inventory.repository.OrderRepository;
 import com.example.inventory.repository.ProductRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import com.example.inventory.util.PageableFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -160,7 +161,7 @@ public class OrderService {
 
     @Transactional
     public OrderResponse updateStatus(Long id, OrderStatus newStatus) {
-        Order order = findOrder(id);
+        Order order = findOrderForUpdate(id);
         OrderStatus current = order.getStatus();
         if (current == newStatus) {
             throw new BusinessException("Order " + id + " is already " + current);
@@ -180,7 +181,7 @@ public class OrderService {
 
     @Transactional
     public void deleteOrder(Long id) {
-        Order order = findOrder(id);
+        Order order = findOrderForUpdate(id);
         OrderStatus status = order.getStatus();
         if (status == OrderStatus.SHIPPED || status == OrderStatus.DELIVERED) {
             throw new BusinessException("Order " + id + " is " + status + " and cannot be deleted");
@@ -193,8 +194,9 @@ public class OrderService {
 
     // ------------------------------------------------------------ helpers
 
-    private Order findOrder(Long id) {
-        return orderRepository.findById(id)
+    /** Loads the order with a row lock, so concurrent status changes cannot both restock it. */
+    private Order findOrderForUpdate(Long id) {
+        return orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", id));
     }
 
