@@ -1,0 +1,21 @@
+name: Validation Script
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Pull Request Validation
+    runs-on: ububtu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Confirm Validatino
+        run: echo "Pull request validation triggerred"
